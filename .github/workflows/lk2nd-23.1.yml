@@ -1,0 +1,45 @@
+name: Build lk2nd 23.1 (128MiB boot mem)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/lk2nd-23.1.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-lk2nd-23-1:
+    name: Build lk2nd 23.1 msm8952 (128MiB)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler gcc-arm-none-eabi binutils-arm-none-eabi make python3
+
+      - name: Clone lk2nd v23.1
+        run: git clone --depth=1 -b 23.1 https://github.com/msm8916-mainline/lk2nd.git lk2nd
+
+      - name: Build lk2nd-msm8952
+        run: |
+          make -C lk2nd -j$(nproc) \
+            TOOLCHAIN_PREFIX=arm-none-eabi- \
+            LK2ND_BOOT_MEM_SIZE=0x08000000 \
+            lk2nd-msm8952
+          cp lk2nd/build-lk2nd-msm8952/lk2nd.img lk2nd-msm8952-23.1-128m.img
+          ls -lh lk2nd-msm8952-23.1-128m.img
+
+      - name: Upload lk2nd 23.1 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk2nd-msm8952-23.1-128m
+          path: lk2nd-msm8952-23.1-128m.img
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: lk2nd-23.1-128m
+          name: lk2nd 23.1 (128MiB boot mem) for Redmi 8A (olivelite)
+          files: lk2nd-msm8952-23.1-128m.img
