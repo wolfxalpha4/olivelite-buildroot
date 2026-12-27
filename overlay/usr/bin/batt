@@ -15,7 +15,8 @@ cdes=$(cat "$B/charge_full_design" 2>/dev/null || echo "0")
 usb_on=$(cat "$U/present" 2>/dev/null || echo "0")
 usb_type=$(cat "$U/real_type" 2>/dev/null || echo "None")
 gov=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo "?")
-scr=$(cat /sys/class/graphics/fb0/blank 2>/dev/null || echo "?")
+scr=$(cat /sys/class/graphics/fb0/state 2>/dev/null || echo "?")
+[ -f /run/screen_asleep ] && scr="asleep" || [ "$scr" = "0" ] && scr="awake"
 
 awk -v cap="$cap" -v stat="$stat" -v health="$health" -v cyc="$cyc" \
     -v uv="$uv" -v ua="$ua" -v tc="$tc" -v cf="$cf" -v cdes="$cdes" \
@@ -24,5 +25,5 @@ BEGIN {
   printf "Battery : %s%% (%s, health=%s, cycles=%s)\n", cap, stat, health, cyc
   printf "Voltage : %.3f V   Current: %+.1f mA   Temp: %.1f C\n", uv/1000000.0, ua/1000.0, tc/10.0
   printf "Capacity: %.0f / %.0f mAh\n", cf/1000.0, cdes/1000.0
-  printf "USB     : %s (%s)   CPU Gov: %s   Screen blank: %s\n", (usb_on=="1" ? "connected" : "unplugged"), usb_type, gov, scr
+  printf "USB     : %s (%s)   CPU Gov: %s   Screen: %s\n", (usb_on=="1" ? "connected" : "unplugged"), usb_type, gov, scr
 }'
