@@ -16,7 +16,7 @@ usb_on=$(cat "$U/present" 2>/dev/null || echo "0")
 usb_type=$(cat "$U/real_type" 2>/dev/null || echo "None")
 gov=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo "?")
 scr=$(cat /sys/class/graphics/fb0/state 2>/dev/null || echo "?")
-[ -f /run/screen_asleep ] && scr="asleep" || [ "$scr" = "0" ] && scr="awake"
+if [ -f /run/screen_asleep ]; then scr="asleep"; elif [ "$scr" = "0" ]; then scr="awake"; fi
 
 awk -v cap="$cap" -v stat="$stat" -v health="$health" -v cyc="$cyc" \
     -v uv="$uv" -v ua="$ua" -v tc="$tc" -v cf="$cf" -v cdes="$cdes" \
