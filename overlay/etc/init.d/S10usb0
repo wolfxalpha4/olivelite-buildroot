@@ -40,6 +40,8 @@ case "$1" in
       mkdir -p /var/lib/misc
       touch /var/lib/misc/udhcpd.leases
       udhcpd -S /etc/udhcpd.conf
+      ip route add default via 192.168.7.10 dev usb0 metric 500 2>/dev/null || true
+      [ -s /etc/resolv.conf ] || printf "nameserver 1.1.1.1\nnameserver 8.8.8.8\n" > /etc/resolv.conf
     fi
     ;;
   stop)

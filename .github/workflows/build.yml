@@ -33,6 +33,7 @@ jobs:
         run: |
           chmod +x overlay/etc/init.d/S* overlay/root/.xinitrc
           mkdir -p out overlay/usr/bin
+          sed -i '/^MATCHBOX_KEYBOARD_AUTORECONF/a MATCHBOX_KEYBOARD_CONF_ENV += LIBS="-lXrender"' buildroot/package/matchbox-keyboard/matchbox-keyboard.mk
           sed "s|^BR2_ROOTFS_OVERLAY=.*|BR2_ROOTFS_OVERLAY=\"$GITHUB_WORKSPACE/overlay\"|" olivelite_defconfig > olivelite_ci_defconfig
           make -C buildroot O="$GITHUB_WORKSPACE/out" BR2_DEFCONFIG="$GITHUB_WORKSPACE/olivelite_ci_defconfig" defconfig
           make -C buildroot O="$GITHUB_WORKSPACE/out" -j$(nproc) toolchain

@@ -7,6 +7,13 @@ case "$1" in
         sleep 2
         echo 1 > /dev/wcnss_wlan 2>/dev/null || true
       fi
+      if [ -w /sys/module/wlan/parameters/fwpath ]; then
+        OLD_TO=$(cat /sys/class/firmware/timeout 2>/dev/null || echo 60)
+        echo 1 > /sys/class/firmware/timeout 2>/dev/null || true
+        echo sta > /sys/module/wlan/parameters/fwpath 2>/dev/null || true
+        echo "$OLD_TO" > /sys/class/firmware/timeout 2>/dev/null || true
+        ip link set wlan0 up 2>/dev/null || true
+      fi
     ) &
     ;;
 esac
