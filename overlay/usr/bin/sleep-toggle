@@ -1,0 +1,44 @@
+#!/bin/sh
+
+FB_BLANK="/sys/class/graphics/fb0/blank"
+
+set_gov() {
+  for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+    [ -w "$g" ] && echo "$1" > "$g" 2>/dev/null || true
+  done
+}
+
+wake_up() {
+  set_gov schedutil
+  [ -w "$FB_BLANK" ] && echo 0 > "$FB_BLANK" 2>/dev/null || true
+  killall -CONT ttyfb fb_refresh 2>/dev/null || true
+}
+
+go_sleep() {
+  killall -STOP ttyfb fb_refresh 2>/dev/null || true
+  set_gov powersave
+  [ -w "$FB_BLANK" ] && echo 4 > "$FB_BLANK" 2>/dev/null || true
+}
+
+case "$1" in
+  sleep)
+    go_sleep
+    ;;
+  wake)
+    wake_up
+    ;;
+  deep)
+    go_sleep
+    sync
+    [ -w /sys/power/state ] && echo mem > /sys/power/state 2>/dev/null || true
+    wake_up
+    ;;
+  *)
+    cur=$(cat "$FB_BLANK" 2>/dev/null || echo 0)
+    if [ "$cur" = "0" ]; then
+      go_sleep
+    else
+      wake_up
+    fi
+    ;;
+esac
