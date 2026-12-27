@@ -1,43 +1,19 @@
-name: Build Buildroot & lk2nd for Redmi 8A (olivelite)
+name: Build Buildroot X11 (Matchbox/Fluxbox) for Redmi 8A (olivelite)
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+    paths-ignore:
+      - '.github/workflows/lk2nd-23.1.yml'
 
 permissions:
   contents: write
 
 jobs:
-  build-lk2nd:
-    name: Build lk2nd-msm8952 (128MiB boot mem)
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y device-tree-compiler gcc-arm-none-eabi binutils-arm-none-eabi make python3
-
-      - name: Clone lk2nd
-        run: git clone --depth=1 https://github.com/msm8916-mainline/lk2nd.git lk2nd
-
-      - name: Build lk2nd-msm8952
-        run: |
-          make -C lk2nd -j$(nproc) \
-            TOOLCHAIN_PREFIX=arm-none-eabi- \
-            LK2ND_BOOT_MEM_SIZE=0x08000000 \
-            lk2nd-msm8952
-          ls -lh lk2nd/build-lk2nd-msm8952/lk2nd.img
-
-      - name: Upload lk2nd artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: lk2nd-msm8952
-          path: lk2nd/build-lk2nd-msm8952/lk2nd.img
-
-  build-buildroot:
-    name: Build Buildroot aarch64 rootfs
+  build-buildroot-x11:
+    name: Build Buildroot aarch64 X11 rootfs
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout repo
@@ -53,66 +29,46 @@ jobs:
       - name: Clone Buildroot 2024.08
         run: git clone --depth=1 -b 2024.08.x https://github.com/buildroot/buildroot.git buildroot
 
-      - name: Configure and Build Buildroot
+      - name: Configure and Build Buildroot X11 + helpers
         run: |
-          chmod +x overlay/etc/init.d/S*
-          mkdir -p out
+          chmod +x overlay/etc/init.d/S* overlay/root/.xinitrc
+          mkdir -p out overlay/usr/bin
           sed "s|^BR2_ROOTFS_OVERLAY=.*|BR2_ROOTFS_OVERLAY=\"$GITHUB_WORKSPACE/overlay\"|" olivelite_defconfig > olivelite_ci_defconfig
           make -C buildroot O="$GITHUB_WORKSPACE/out" BR2_DEFCONFIG="$GITHUB_WORKSPACE/olivelite_ci_defconfig" defconfig
+          make -C buildroot O="$GITHUB_WORKSPACE/out" -j$(nproc) toolchain
+          "$GITHUB_WORKSPACE/out/host/bin/aarch64-buildroot-linux-gnu-gcc" -O2 scripts/fb_refresh.c -o overlay/usr/bin/fb_refresh
+          chmod +x overlay/usr/bin/fb_refresh
           make -C buildroot O="$GITHUB_WORKSPACE/out" -j$(nproc)
           ls -lh out/images/
 
-      - name: Upload Buildroot images
-        uses: actions/upload-artifact@v4
-        with:
-          name: buildroot-images
-          path: |
-            out/images/rootfs.cpio.gz
-            out/images/rootfs.ext4
-            out/images/rootfs.tar
+          mkdir -p initrd_root/dev initrd_root/proc initrd_root/sys initrd_root/mnt
+          "$GITHUB_WORKSPACE/out/host/bin/aarch64-buildroot-linux-gnu-gcc" -static -Os scripts/initrd_init.c -o initrd_root/init
+          chmod +x initrd_root/init
+          (cd initrd_root && find . | cpio -H newc -o | gzip -9 > "$GITHUB_WORKSPACE/initrd.img")
+          ls -lh "$GITHUB_WORKSPACE/initrd.img"
 
-  package:
-    name: Package SD-Card Bundle & Release
-    needs: [build-lk2nd, build-buildroot]
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Install packaging tools
+      - name: Package X11 SD-Card Bundle
         run: |
-          sudo apt-get update
-          sudo apt-get install -y curl device-tree-compiler python3 unzip zip
-
-      - name: Download artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-
-      - name: Download v1.0-13 kernel and prepare sdcard-boot bundle
-        run: |
+          sudo apt-get install -y curl device-tree-compiler zip unzip
           mkdir -p bundle/sdcard-boot/extlinux
           curl -sL -o kernel.zip "https://github.com/wolfxalpha4/nethunter-kernel-olivelite/releases/download/v1.0-13/NetHunter-Kernel-olivelite-crDroid14.zip"
           unzip -o kernel.zip zImage
           python3 scripts/prepare_dtb.py zImage dtbo_0.dtb bundle/sdcard-boot/Image.gz bundle/sdcard-boot/olive.dtb
           cp extlinux.conf bundle/sdcard-boot/extlinux/extlinux.conf
-          cp artifacts/buildroot-images/rootfs.cpio.gz bundle/sdcard-boot/rootfs.cpio.gz
-          cp artifacts/buildroot-images/rootfs.ext4 bundle/rootfs.ext4
-          cp artifacts/buildroot-images/rootfs.tar bundle/rootfs.tar
-          cp artifacts/lk2nd-msm8952/lk2nd.img bundle/lk2nd-msm8952-128m.img
-          curl -sL -o bundle/dtbo-all.img "https://github.com/barni2000/dtbo-lk2nd/releases/download/v2026.12.20.1/dtbo-all.img"
-          cd bundle && zip -r9 ../olivelite-buildroot-bundle.zip .
-          ls -lh ../olivelite-buildroot-bundle.zip
+          cp initrd.img bundle/sdcard-boot/initrd.img
+          cp out/images/rootfs.tar.gz bundle/rootfs.tar.gz
+          cd bundle && zip -r9 ../olivelite-buildroot-x11-bundle.zip .
+          ls -lh ../olivelite-buildroot-x11-bundle.zip
 
-      - name: Upload bundle artifact
+      - name: Upload X11 bundle artifact
         uses: actions/upload-artifact@v4
         with:
-          name: olivelite-buildroot-bundle
-          path: olivelite-buildroot-bundle.zip
+          name: olivelite-buildroot-x11-bundle
+          path: olivelite-buildroot-x11-bundle.zip
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0-${{ github.run_number }}
-          name: Buildroot + lk2nd for Redmi 8A (olivelite) - Build #${{ github.run_number }}
-          files: olivelite-buildroot-bundle.zip
+          tag_name: v2.0-x11-${{ github.run_number }}
+          name: Buildroot X11 (Matchbox+Fluxbox) for Redmi 8A - Build #${{ github.run_number }}
+          files: olivelite-buildroot-x11-bundle.zip
