@@ -1,0 +1,12 @@
+#!/bin/sh
+
+case "$1" in
+  start)
+    (
+      if [ -c /dev/wcnss_wlan ]; then
+        sleep 2
+        echo 1 > /dev/wcnss_wlan 2>/dev/null || true
+      fi
+    ) &
+    ;;
+esac

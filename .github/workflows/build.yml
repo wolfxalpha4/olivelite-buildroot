@@ -1,0 +1,118 @@
+name: Build Buildroot & lk2nd for Redmi 8A (olivelite)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  build-lk2nd:
+    name: Build lk2nd-msm8952 (128MiB boot mem)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y device-tree-compiler gcc-arm-none-eabi binutils-arm-none-eabi make python3
+
+      - name: Clone lk2nd
+        run: git clone --depth=1 https://github.com/msm8916-mainline/lk2nd.git lk2nd
+
+      - name: Build lk2nd-msm8952
+        run: |
+          make -C lk2nd -j$(nproc) \
+            TOOLCHAIN_PREFIX=arm-none-eabi- \
+            LK2ND_BOOT_MEM_SIZE=0x08000000 \
+            lk2nd-msm8952
+          ls -lh lk2nd/build-lk2nd-msm8952/lk2nd.img
+
+      - name: Upload lk2nd artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk2nd-msm8952
+          path: lk2nd/build-lk2nd-msm8952/lk2nd.img
+
+  build-buildroot:
+    name: Build Buildroot aarch64 rootfs
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Buildroot dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc build-essential bzip2 cpio file git gzip libncurses-dev \
+            perl python3 rsync tar unzip wget xz-utils
+
+      - name: Clone Buildroot 2024.08
+        run: git clone --depth=1 -b 2024.08.x https://github.com/buildroot/buildroot.git buildroot
+
+      - name: Configure and Build Buildroot
+        run: |
+          chmod +x overlay/etc/init.d/S*
+          mkdir -p out
+          sed "s|^BR2_ROOTFS_OVERLAY=.*|BR2_ROOTFS_OVERLAY=\"$GITHUB_WORKSPACE/overlay\"|" olivelite_defconfig > olivelite_ci_defconfig
+          make -C buildroot O="$GITHUB_WORKSPACE/out" BR2_DEFCONFIG="$GITHUB_WORKSPACE/olivelite_ci_defconfig" defconfig
+          make -C buildroot O="$GITHUB_WORKSPACE/out" -j$(nproc)
+          ls -lh out/images/
+
+      - name: Upload Buildroot images
+        uses: actions/upload-artifact@v4
+        with:
+          name: buildroot-images
+          path: |
+            out/images/rootfs.cpio.gz
+            out/images/rootfs.ext4
+            out/images/rootfs.tar
+
+  package:
+    name: Package SD-Card Bundle & Release
+    needs: [build-lk2nd, build-buildroot]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl device-tree-compiler python3 unzip zip
+
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Download v1.0-13 kernel and prepare sdcard-boot bundle
+        run: |
+          mkdir -p bundle/sdcard-boot/extlinux
+          curl -sL -o kernel.zip "https://github.com/wolfxalpha4/nethunter-kernel-olivelite/releases/download/v1.0-13/NetHunter-Kernel-olivelite-crDroid14.zip"
+          unzip -o kernel.zip zImage
+          python3 scripts/prepare_dtb.py zImage dtbo_0.dtb bundle/sdcard-boot/Image.gz bundle/sdcard-boot/olive.dtb
+          cp extlinux.conf bundle/sdcard-boot/extlinux/extlinux.conf
+          cp artifacts/buildroot-images/rootfs.cpio.gz bundle/sdcard-boot/rootfs.cpio.gz
+          cp artifacts/buildroot-images/rootfs.ext4 bundle/rootfs.ext4
+          cp artifacts/buildroot-images/rootfs.tar bundle/rootfs.tar
+          cp artifacts/lk2nd-msm8952/lk2nd.img bundle/lk2nd-msm8952-128m.img
+          curl -sL -o bundle/dtbo-all.img "https://github.com/barni2000/dtbo-lk2nd/releases/download/v2026.12.20.1/dtbo-all.img"
+          cd bundle && zip -r9 ../olivelite-buildroot-bundle.zip .
+          ls -lh ../olivelite-buildroot-bundle.zip
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: olivelite-buildroot-bundle
+          path: olivelite-buildroot-bundle.zip
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-${{ github.run_number }}
+          name: Buildroot + lk2nd for Redmi 8A (olivelite) - Build #${{ github.run_number }}
+          files: olivelite-buildroot-bundle.zip
